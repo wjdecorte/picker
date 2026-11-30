@@ -36,3 +36,18 @@ test('due slot: window, success, retry spacing, retry budget and manual generati
  assert.deepEqual(dueSlot(slots,none,new Map([[12,[start.runAt+60000]]]),t),{slot:start,action:'manual'});
  assert.equal(dueSlot(slots,none,new Map([[12,[start.runAt-60000]]]),t)?.action,'run');
 });
+
+test('scheduler check health flags failures, stuck checks and stalled schedulers',async()=>{
+ const {checkHealth}=await import('../app/pick-schedule.ts');
+ const now=Date.parse('2026-12-03T22:00:00Z'),at=m=>new Date(now-m*60000).toISOString();
+ assert.deepEqual(checkHealth(null,5,now),{level:'warning',text:'No scheduler check recorded yet.'});
+ assert.deepEqual(checkHealth({startedAt:at(3),finishedAt:at(3),outcome:'No run due.',error:'',errorAt:null},5,now),{level:'ok',text:'Last check 3 min ago · No run due.'});
+ assert.deepEqual(checkHealth({startedAt:at(1),finishedAt:null,outcome:'Checking.',error:'',errorAt:null},5,now),{level:'ok',text:'Last check 1 min ago · checking now'});
+ assert.match(checkHealth({startedAt:at(12),finishedAt:null,outcome:'Checking.',error:'',errorAt:null},5,now).text,/^A check started 12 min ago and has not finished/);
+ assert.match(checkHealth({startedAt:at(40),finishedAt:at(40),outcome:'No run due.',error:'',errorAt:null},5,now).text,/^No scheduler check for 40 min\./);
+ assert.deepEqual(checkHealth({startedAt:at(4),finishedAt:at(4),outcome:'Check failed.',error:'boom',errorAt:at(4)},5,now),{level:'warning',text:'Last check 4 min ago failed: boom'});
+ // A lock-skip error recorded after the last full check is shown, and counts as activity.
+ assert.equal(checkHealth({startedAt:at(30),finishedAt:at(30),outcome:'No run due.',error:'Skipped: lock held.',errorAt:at(2)},5,now).text,'Last check 2 min ago failed: Skipped: lock held.');
+ // An old error is ignored once a later check succeeds.
+ assert.equal(checkHealth({startedAt:at(2),finishedAt:at(2),outcome:'No run due.',error:'boom',errorAt:at(20)},5,now).level,'ok');
+});

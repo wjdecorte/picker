@@ -38,5 +38,17 @@ test('scheduler loads the season, runs each slot once, retries failures and resp
   await getPool().query("DELETE FROM scheduled_runs");await getPool().query("DELETE FROM model_runs");
   assert.deepEqual(await schedulerTick(Date.parse('2026-11-26T15:00:00Z'),{...deps,configured:async()=>false}),{slot:'2026-12-week-start',status:'failed'});assert.equal(calls.length,3);
   assert.match((await rows())[0].message,/not connected/);
+  const check=async()=>(await getPool().query('SELECT started_at,finished_at,outcome,error,error_at FROM scheduler_checks WHERE id=1')).rows[0];
+  let c=await check();assert.equal(c.outcome,'Week 12 week-start run failed: model is not connected.');assert.equal(c.started_at.toISOString(),'2026-11-26T15:00:00.000Z');assert.ok(c.finished_at);
+  // No run due is still a recorded check.
+  await schedulerTick(Date.parse('2026-11-27T12:00:00Z'),deps);c=await check();assert.equal(c.outcome,'No run due.');assert.equal(c.error,'');
+  // A check that throws records the error and still rethrows it.
+  await getPool().query("DELETE FROM scheduled_runs");
+  await assert.rejects(schedulerTick(Date.parse('2026-11-26T15:05:00Z'),{...deps,configured:async()=>{throw Error('config read failed');}}),/config read failed/);
+  c=await check();assert.deepEqual([c.outcome,c.error,c.error_at.toISOString().slice(0,16)],['Check failed.','config read failed','2026-11-26T15:05']);
+  // Another connection holding the scheduler lock is recorded without overwriting the last check.
+  await admin.query("SELECT pg_advisory_lock(hashtext('picker:scheduler'))");
+  try{assert.equal(await schedulerTick(Date.parse('2026-11-26T15:10:00Z'),deps),null);}finally{await admin.query("SELECT pg_advisory_unlock(hashtext('picker:scheduler'))");}
+  c=await check();assert.deepEqual([c.outcome,c.started_at.toISOString(),c.error_at.toISOString()],['Check failed.','2026-11-26T15:05:00.000Z','2026-11-26T15:10:00.000Z']);assert.match(c.error,/lock is held/);
  }finally{await closeDatabase();process.env.DATABASE_URL=old;await admin.query(`DROP SCHEMA ${schema} CASCADE`);await admin.end();}
 });

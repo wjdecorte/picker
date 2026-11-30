@@ -44,3 +44,18 @@ export function dueSlot(slots:Slot[],records:Map<string,SlotRecord>,manualRunTim
  }
  return null;
 }
+
+export type SchedulerCheck={startedAt:string;finishedAt:string|null;outcome:string;error:string;errorAt:string|null};
+export type CheckHealth={level:'ok'|'warning';text:string};
+const ago=(ms:number)=>{const m=Math.max(0,Math.round(ms/60000));return m<1?'just now':m<120?`${m} min ago`:`${Math.round(m/60)} h ago`;};
+// How the latest scheduler check looks right now. A check that stays open past stuckMs, or no
+// check for three intervals, means the scheduler has stalled and the app likely needs a restart.
+export const stuckMs=10*60000;
+export function checkHealth(check:SchedulerCheck|null,everyMinutes:number,now:number):CheckHealth{
+ if(!check)return {level:'warning',text:'No scheduler check recorded yet.'};
+ const started=Date.parse(check.startedAt),errorAt=check.errorAt?Date.parse(check.errorAt):0;
+ if(!check.finishedAt&&now-started>stuckMs)return {level:'warning',text:`A check started ${ago(now-started)} and has not finished. Restart the app if this continues.`};
+ if(now-Math.max(started,errorAt)>3*everyMinutes*60000)return {level:'warning',text:`No scheduler check for ${ago(now-Math.max(started,errorAt)).replace(' ago','')}. Restart the app if this continues.`};
+ if(check.error&&errorAt>=started)return {level:'warning',text:`Last check ${ago(now-errorAt)} failed: ${check.error}`};
+ return {level:'ok',text:`Last check ${ago(now-started)} · ${check.finishedAt?check.outcome:'checking now'}`};
+}
