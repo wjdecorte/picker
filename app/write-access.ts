@@ -1,3 +1,4 @@
+import {maintenanceEnabled} from './maintenance';
 import { timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 function sameSecret(a:string,b:string) { const x=Buffer.from(a), y=Buffer.from(b); return x.length===y.length&&timingSafeEqual(x,y); }
@@ -9,6 +10,7 @@ function privateLan(host:string) {
   return host.endsWith('.local')||host.endsWith('.lan')||host.endsWith('.home.arpa')||(!host.includes('.')&&/^[a-z0-9-]+$/i.test(host));
 }
 export function writeAllowed(req:Request) {
+  if(maintenanceEnabled())return false;
   try {
     const url=new URL(req.url), configured=new URL(process.env.APP_ORIGIN||url.origin);
     if(!['http:','https:'].includes(configured.protocol))return false;
