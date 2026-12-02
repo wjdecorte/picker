@@ -1,3 +1,4 @@
+import {maintenanceEnabled} from './maintenance';
 import {randomUUID} from 'node:crypto';
 import {getPool} from '../db/client';
 import {loadState,saveState} from './repository';
@@ -9,7 +10,7 @@ import {defaultWeek,missingWeeks,nflSeason} from './season';
 import {dueSlot,upcomingSlots,type SlotRecord} from './pick-schedule';
 
 const tickMs=5*60000,seasonRetryMs=3600000;
-export function schedulerEnabled(env=process.env){return env.AUTO_PICKS!=='false'&&(env.NODE_ENV==='production'||env.AUTO_PICKS==='true');}
+export function schedulerEnabled(env=process.env){return !maintenanceEnabled(env)&&env.AUTO_PICKS!=='false'&&(env.NODE_ENV==='production'||env.AUTO_PICKS==='true');}
 
 type Deps={generate:(d:GenerateRequest)=>Promise<GenerateResult>;configured:()=>Promise<boolean>;retrieve:typeof retrieveWeek};
 const defaults:Deps={generate:generateWeek,configured:async()=>(await generationConfig()).configured,retrieve:retrieveWeek};
@@ -36,6 +37,7 @@ async function note(sql:string,params:unknown[]){try{await getPool().query(sql,p
 
 // One pass: make sure the season is loaded, then run at most one due slot.
 export async function schedulerTick(now=Date.now(),deps:Deps=defaults){
+ if(maintenanceEnabled())return null;
  const t0=Date.now(),at=()=>iso(now+(Date.now()-t0));
  const client=await getPool().connect();let held=false;
  try{
@@ -76,6 +78,7 @@ export async function schedulerTick(now=Date.now(),deps:Deps=defaults){
 
 const g=globalThis as typeof globalThis&{pickerScheduler?:NodeJS.Timeout;pickerCheckStarted?:number};
 export function startScheduler(){
+ if(!schedulerEnabled())return;
  if(g.pickerScheduler)return;
  const tick=()=>{
   // Never stack checks: a check that is still running when the next one is due is reported instead.

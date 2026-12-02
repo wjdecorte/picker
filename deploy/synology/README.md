@@ -116,3 +116,23 @@ Then open Settings on `http://10.72.0.5:8756`, select ChatGPT subscription and c
 Changing the SSH tunnel port also requires changing `CHATGPT_CALLBACK_PORT`. The tunnel's destination is the app's published HTTP port (8756), not PostgreSQL. The credential volume contains sensitive tokens with owner-only permissions and stays out of pick backups/exports. Do not remove it with `down -v`, publish it, or copy it to another installation. Reconnect if it is lost. Subscription failures stop generation; separately billed API mode is available only by explicit selection in Settings.
 
 This NAS uses SSH port 2222. `CHATGPT_SSH_PORT` controls the port shown in Settings (set it to 22 if using the default SSH port). It does not change NAS SSH settings or publish a new container port.
+
+### Read-only update maintenance
+
+`PICKER_MAINTENANCE` defaults to false. With a maintenance-capable image, setting
+it to true and recreating only app blocks API mutation methods with HTTP 503 and
+Retry-After, denies service-token writes, and disables scheduler start/ticks.
+GET health/data requests remain available; /api/health reports maintenance state.
+The guard does not revoke or roll back requests already running before recreation.
+The updater must first defer while a scheduled/manual generation is active and
+verify drain before relying on a stopped-writer backup.
+
+Use AUTO_PICKS=false as an additional explicit scheduler gate during supervised
+updates. Restore the original values only after health/data checks or verified
+old-image recovery. This feature does not install an updater or schedule, take a
+backup, change volumes/credentials/ports, or authorize automatic updates.
+
+For this NAS, preserve existing WUD opt-in labels and private .env/image pin when
+adding the new environment mapping. Do not overwrite the live Compose file with
+a source template that lacks NAS-specific settings. Merge/release/deployment is
+separate from preparing this branch; use prebuilt CI images, never build on NAS.
